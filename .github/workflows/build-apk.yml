@@ -1,0 +1,76 @@
+name: Build APK
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: Alamat backend yang ditanam di APK
+        default: http://192.168.100.37:8080
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      API_BASE_URL: ${{ inputs.api_base_url || 'http://192.168.100.37:8080' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Versi
+        run: flutter --version
+
+      # File Gradle tidak disimpan di repo (lihat README). flutter create tidak menimpa
+      # file yang sudah ada (manifest, lib/, pubspec.yaml).
+      - name: Scaffold Android
+        run: |
+          if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
+            flutter create . --platforms=android --org id.parkon --project-name park_on_jukir
+            # Contoh test bawaan template merujuk MyApp yang tidak ada di app ini.
+            rm -f test/widget_test.dart
+          fi
+          # flutter_secure_storage butuh minSdk >= 23; app memakai 24.
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = maxOf(24, flutter.minSdkVersion)/' android/app/build.gradle.kts
+            grep -n "minSdk" android/app/build.gradle.kts
+          else
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion Math.max(24, flutter.minSdkVersion)/' android/app/build.gradle
+            grep -n "minSdk" android/app/build.gradle
+          fi
+
+      - run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
+
+      # APK debug: HTTP ke dev server kantor hanya diizinkan di build debug.
+      - name: Build APK (debug)
+        run: flutter build apk --debug --dart-define=API_BASE_URL=$API_BASE_URL
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: park-on-jukir-debug-${{ github.sha }}
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14
