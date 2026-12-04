@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Hanya build debug: izinkan HTTP biasa ke dev server kantor dan emulator.
+         Build release tetap memblokir cleartext (default Android). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:networkSecurityConfig="@xml/network_security_config_debug" />
+</manifest>
